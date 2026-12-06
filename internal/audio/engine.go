@@ -360,6 +360,11 @@ func (e *Engine) Load(m *Media, pos time.Duration, paused bool) int64 {
 	e.waiting.Store(false)
 	slog.Debug("audio: track requested", "id", m.ID, "seq", seq, "pos", pos, "paused", paused)
 	e.setState(Loading)
+	if !paused {
+		// The device may be suspended after a pause; without waking it the
+		// output never renders and the track stays Loading forever.
+		e.wakeDevice()
+	}
 	e.interruptWorker()
 	e.send(command{kind: cmdLoad, media: m, pos: durToFrames(pos), gen: gen, seq: seq})
 	return seq
@@ -404,9 +409,7 @@ func (e *Engine) Pause() {
 // Resume resumes playback.
 func (e *Engine) Resume() {
 	e.paused.Store(false)
-	if d := e.device.Load(); d != nil {
-		d.wake()
-	}
+	e.wakeDevice()
 	// Playing is entered by the output once audio is actually delivered.
 	switch {
 	case e.State() != Paused:
@@ -414,6 +417,15 @@ func (e *Engine) Resume() {
 		e.casState(Buffering, Paused)
 	case e.startedSeq.Load() != e.posSeq.Load():
 		e.casState(Loading, Paused)
+	}
+}
+
+// wakeDevice resumes the output device if it was suspended while idle. It
+// must be called after clearing paused: the device's monitor checks idle()
+// and suspends under the same lock, so it can't suspend again afterwards.
+func (e *Engine) wakeDevice() {
+	if d := e.device.Load(); d != nil {
+		d.wake()
 	}
 }
 
@@ -442,9 +454,7 @@ func (e *Engine) setWaiting(w bool) {
 	if e.waiting.Swap(w) != w {
 		slog.Debug("audio: source waiting", "waiting", w, "seq", e.curSeq.Load())
 		if !w {
-			if d := e.device.Load(); d != nil {
-				d.wake()
-			}
+			e.wakeDevice()
 		}
 	}
 }
