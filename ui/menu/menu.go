@@ -19,6 +19,8 @@ import (
 type Actions interface {
 	ToggleMode()
 	Compact() bool
+	ToggleLyrics()
+	LyricsOpen() bool
 	Quit()
 }
 
@@ -26,6 +28,7 @@ type Actions interface {
 const (
 	itemPicker = iota
 	itemQueue
+	itemLyrics
 	itemEQ
 	itemAssist
 	sep1
@@ -61,6 +64,11 @@ func (m *Menu) items(s core.Snapshot) []widgets.PopupItem {
 	it := make([]widgets.PopupItem, numItems)
 	it[itemPicker] = widgets.PopupItem{Label: "Choose music…", Shortcut: "/"}
 	it[itemQueue] = widgets.PopupItem{Label: "Queue…"}
+	lyr := "Show lyrics"
+	if m.act.LyricsOpen() {
+		lyr = "Hide lyrics"
+	}
+	it[itemLyrics] = widgets.PopupItem{Label: lyr, Shortcut: "L"}
 	it[itemEQ] = widgets.PopupItem{Label: "Equalizer…", Shortcut: "E"}
 	it[itemAssist] = widgets.PopupItem{Label: "EQ Assistant…"}
 	it[sep1] = widgets.PopupItem{Separator: true}
@@ -91,6 +99,8 @@ func (m *Menu) Layout(gtx layout.Context) bool {
 		m.e.Open(env.Picker)
 	case itemQueue:
 		m.e.Open(env.Queue)
+	case itemLyrics:
+		m.act.ToggleLyrics()
 	case itemEQ:
 		m.e.Open(env.EQ)
 	case itemAssist:

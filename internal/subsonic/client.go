@@ -169,6 +169,37 @@ type Response struct {
 	Song          *Song         `json:"song"`
 	RandomSongs   *songList     `json:"randomSongs"`
 	SimilarSongs  *songList     `json:"similarSongs"`
+	Lyrics        *Lyrics       `json:"lyrics"`
+	LyricsList    *struct {
+		StructuredLyrics []StructuredLyrics `json:"structuredLyrics"`
+	} `json:"lyricsList"`
+}
+
+// Lyrics is the result of the classic getLyrics call: plain text (some
+// servers return LRC-formatted text here).
+type Lyrics struct {
+	Artist string `json:"artist,omitempty"`
+	Title  string `json:"title,omitempty"`
+	Value  string `json:"value"`
+}
+
+// LyricLine is one line of structured lyrics. Start is in milliseconds and
+// only meaningful for synced lyrics.
+type LyricLine struct {
+	Start int64  `json:"start"`
+	Value string `json:"value"`
+}
+
+// StructuredLyrics is one entry of the OpenSubsonic getLyricsBySongId
+// response.
+type StructuredLyrics struct {
+	Lang          string `json:"lang"`
+	Synced        bool   `json:"synced"`
+	DisplayArtist string `json:"displayArtist,omitempty"`
+	DisplayTitle  string `json:"displayTitle,omitempty"`
+	// Offset (ms) is applied to all lines: positive shows lines sooner.
+	Offset int64       `json:"offset,omitempty"`
+	Line   []LyricLine `json:"line"`
 }
 
 type songList struct {
@@ -461,6 +492,35 @@ func (c *Client) GetSimilarSongs(ctx context.Context, id string, count int) ([]S
 		return nil, err
 	}
 	return r.SimilarSongs.Song, nil
+}
+
+// GetLyricsBySongID returns the structured lyrics of a song (OpenSubsonic
+// "songLyrics" extension, supported by Navidrome). Servers without the
+// extension return an error.
+func (c *Client) GetLyricsBySongID(ctx context.Context, id string) ([]StructuredLyrics, error) {
+	r, err := c.call(ctx, "getLyricsBySongId", url.Values{"id": {id}})
+	if err != nil || r.LyricsList == nil {
+		return nil, err
+	}
+	return r.LyricsList.StructuredLyrics, nil
+}
+
+// GetLyrics returns plain lyrics matched by artist and title (classic
+// Subsonic API). An empty value means none were found.
+func (c *Client) GetLyrics(ctx context.Context, artist, title string) (*Lyrics, error) {
+	v := url.Values{}
+	if artist != "" {
+		v.Set("artist", artist)
+	}
+	v.Set("title", title)
+	r, err := c.call(ctx, "getLyrics", v)
+	if err != nil {
+		return nil, err
+	}
+	if r.Lyrics == nil {
+		return &Lyrics{}, nil
+	}
+	return r.Lyrics, nil
 }
 
 // Search3 searches artists, albums and songs.

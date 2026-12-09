@@ -31,6 +31,7 @@ import (
 	"github.com/cmerk2021/navigo/ui/eq"
 	"github.com/cmerk2021/navigo/ui/eqassist"
 	"github.com/cmerk2021/navigo/ui/login"
+	lyricsui "github.com/cmerk2021/navigo/ui/lyrics"
 	"github.com/cmerk2021/navigo/ui/menu"
 	"github.com/cmerk2021/navigo/ui/picker"
 	"github.com/cmerk2021/navigo/ui/player"
@@ -58,6 +59,7 @@ const (
 	auxNone auxKind = iota
 	auxPanel
 	auxMenu
+	auxLyrics
 )
 
 // winState is one native window.
@@ -129,6 +131,11 @@ type App struct {
 	panelKind env.Kind
 	panels    map[env.Kind]env.Panel
 
+	// lyricsOpen shows the lyrics panel next to the player (above it when
+	// the window grew upward, below otherwise).
+	lyricsOpen bool
+	lyrics     *lyricsui.Panel
+
 	menuOpen   bool
 	menuAnchor image.Point
 	menuTag    int
@@ -198,6 +205,7 @@ func Run(cfg *config.Config) {
 		Placement:  a.PlacementName,
 	}
 	a.menu = menu.New(a.env, a)
+	a.lyrics = lyricsui.New(a.env, func() { a.request(func() { a.setLyrics(false) }) })
 	a.main = newWin(auxNone)
 	a.setupDrag(a.main)
 	a.view = player.New(a.env, a, &a.main.drag, &a.toasts)
@@ -299,6 +307,32 @@ func (a *App) ToggleMode() {
 	a.invalidate()
 }
 
+// ToggleLyrics shows or hides the lyrics panel. With another panel open,
+// that panel is closed and the lyrics are shown.
+func (a *App) ToggleLyrics() {
+	if a.panelKind != env.None {
+		a.setPanel(env.None)
+		a.setLyrics(true)
+		return
+	}
+	a.setLyrics(!a.lyricsOpen)
+}
+
+// LyricsOpen reports whether the lyrics panel is shown.
+func (a *App) LyricsOpen() bool { return a.lyricsOpen }
+
+func (a *App) setLyrics(v bool) {
+	if v == a.lyricsOpen {
+		return
+	}
+	a.lyricsOpen = v
+	a.menuOpen = false
+	if v {
+		a.lyrics.Opened()
+	}
+	a.invalidate()
+}
+
 // Compact reports whether Compact mode is active.
 func (a *App) Compact() bool { return a.mode == config.ModeCompact }
 
@@ -369,10 +403,14 @@ func (a *App) desiredHeight() unit.Dp {
 	if a.panelKind != env.None {
 		return theme.PanelHeight
 	}
-	if a.menuOpen && a.mode == config.ModeCompact {
-		return theme.CompactHeight + 2*theme.MenuMargin + menu.HeightDp()
+	h := a.modeHeight()
+	if a.lyricsOpen {
+		h += theme.LyricsHeight
 	}
-	return a.modeHeight()
+	if a.menuOpen && a.mode == config.ModeCompact {
+		h = max(h, theme.CompactHeight+2*theme.MenuMargin+menu.HeightDp())
+	}
+	return h
 }
 
 func (a *App) panel(k env.Kind) env.Panel {
@@ -459,6 +497,8 @@ func (a *App) syncAux() {
 			want = auxPanel
 		case a.menuOpen && a.mode == config.ModeCompact:
 			want = auxMenu
+		case a.lyricsOpen:
+			want = auxLyrics
 		}
 	}
 	if want == a.auxKind {
@@ -478,30 +518,52 @@ func (a *App) syncAux() {
 	ws := newWin(want)
 	a.setupDrag(ws)
 	w, h := unit.Dp(theme.WindowWidth), unit.Dp(theme.PanelHeight)
-	if want == auxMenu {
+	switch want {
+	case auxMenu:
 		w = theme.MenuWidth + 2*theme.MenuMargin
 		h = menu.HeightDp() + 2*theme.MenuMargin
+	case auxLyrics:
+		h = theme.LyricsHeight - theme.LyricsGap
 	}
-	// Place the window over (panel) or below (menu) the main window on X11.
+	// Place the window over (panel), below (menu) or next to (lyrics) the
+	// main window on X11.
 	if a.main.x11 != nil {
 		if x, y, ok := a.main.x11.Position(); ok {
-			if want == auxMenu {
-				y += int(float32(theme.CompactHeight) * a.scale())
-				x += int(float32(theme.WindowWidth-w) * a.scale())
+			sc := a.scale()
+			switch want {
+			case auxMenu:
+				y += int(float32(theme.CompactHeight) * sc)
+				x += int(float32(theme.WindowWidth-w) * sc)
+			case auxLyrics:
+				y = lyricsWindowY(y, int(float32(a.modeHeight())*sc), int(float32(theme.LyricsHeight)*sc), int(float32(theme.LyricsGap)*sc), a.main.x11)
 			}
 			ws.moveTo, ws.hasMove = image.Pt(x, y), true
 		}
 	}
 	// Distinct from the main window's title, which KWin placement matches.
 	title := "Navigo panel"
-	if want == auxMenu {
+	switch want {
+	case auxMenu:
 		title = "Navigo menu"
+	case auxLyrics:
+		title = "Navigo lyrics"
 	}
 	ws.w.Option(gioapp.Title(title), gioapp.Decorated(false), gioapp.Transparent(true), gioapp.MaxSize(w, h), gioapp.Size(w, h), gioapp.MinSize(w, h))
 	a.wmu.Lock()
 	a.aux = ws
 	a.wmu.Unlock()
 	go a.loop(ws)
+}
+
+// lyricsWindowY returns the top of the separate lyrics window (height
+// lh-gap) for a main window at y with height mh: below it when it fits on
+// the screen, otherwise above.
+func lyricsWindowY(y, mh, lh, gap int, w *x11win.Window) int {
+	below := y + mh + gap
+	if _, sh, ok := w.ScreenSize(); ok && below+lh-gap > sh && y-lh >= 0 {
+		return y - lh
+	}
+	return below
 }
 
 func (a *App) scale() float32 {
@@ -569,6 +631,8 @@ func (a *App) loop(ws *winState) {
 					a.setPanel(env.None)
 				case auxMenu:
 					a.menuOpen = false
+				case auxLyrics:
+					a.lyricsOpen = false
 				}
 			}
 			a.wmu.Unlock()
@@ -645,6 +709,18 @@ func (a *App) frameMain(gtx layout.Context) {
 		var off image.Point
 		if a.growUp {
 			off.Y = max(gtx.Constraints.Max.Y-mh, 0)
+		}
+		if a.lyricsOpen && !sep {
+			// The lyrics sit on the side the window grew towards: above
+			// the player near the bottom of the screen, below it otherwise.
+			lh := gtx.Dp(theme.LyricsHeight - theme.LyricsGap)
+			ly := mh + gtx.Dp(theme.LyricsGap)
+			if a.growUp {
+				ly = off.Y - gtx.Dp(theme.LyricsGap) - lh
+			}
+			lt := op.Offset(image.Pt(0, ly)).Push(gtx.Ops)
+			a.withSize(gtx, image.Pt(gtx.Dp(theme.WindowWidth), lh), func(gtx layout.Context) { a.lyrics.Layout(gtx) })
+			lt.Pop()
 		}
 		st := op.Offset(off).Push(gtx.Ops)
 		if a.mode == config.ModeCompact {
@@ -781,6 +857,8 @@ func (a *App) frameAux(gtx layout.Context, ws *winState) {
 	switch ws.kind {
 	case auxPanel:
 		a.layoutPanel(gtx, gtx.Constraints.Max)
+	case auxLyrics:
+		a.withSize(gtx, gtx.Constraints.Max, func(gtx layout.Context) { a.lyrics.Layout(gtx) })
 	case auxMenu:
 		// Close when the menu window loses focus (click elsewhere).
 		if ws.focused {
@@ -822,6 +900,7 @@ func (a *App) handleKeys(gtx layout.Context) {
 	filters := []event.Filter{
 		key.Filter{Name: key.NameEscape},
 		key.Filter{Name: "L", Required: key.ModShortcut},
+		key.Filter{Name: "L"},
 		key.Filter{Name: key.NameSpace},
 		key.Filter{Name: key.NameLeftArrow, Optional: key.ModShift},
 		key.Filter{Name: key.NameRightArrow, Optional: key.ModShift},
@@ -855,6 +934,8 @@ func (a *App) onKey(ke key.Event) {
 				break
 			}
 			a.setPanel(env.None)
+		case a.lyricsOpen:
+			a.setLyrics(false)
 		}
 		a.invalidate()
 		return
@@ -892,6 +973,8 @@ func (a *App) onKey(ke key.Event) {
 		a.ToggleMode()
 	case "E":
 		a.setPanel(env.EQ)
+	case "L":
+		a.ToggleLyrics()
 	case "/":
 		a.setPanel(env.Picker)
 	}

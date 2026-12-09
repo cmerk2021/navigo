@@ -15,6 +15,9 @@ func (w *Window) Undecorate(class string) {}
 // Position always fails.
 func (w *Window) Position() (int, int, bool) { return 0, 0, false }
 
+// ScreenSize always fails.
+func (w *Window) ScreenSize() (int, int, bool) { return 0, 0, false }
+
 // Move is a no-op.
 func (w *Window) Move(x, y int) {}
 

@@ -163,3 +163,46 @@ func TestNewValidation(t *testing.T) {
 		t.Fatalf("scheme default: %v %v", c, err)
 	}
 }
+
+func TestLyricsRequests(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		q := r.URL.Query()
+		switch r.URL.Path {
+		case "/rest/getLyricsBySongId":
+			if q.Get("id") != "s1" {
+				w.Write([]byte(`{"subsonic-response":{"status":"failed","error":{"code":70}}}`))
+				return
+			}
+			w.Write([]byte(`{"subsonic-response":{"status":"ok","lyricsList":{"structuredLyrics":[{"lang":"eng","synced":true,"offset":-100,"line":[{"start":1000,"value":"one"},{"start":2500,"value":"two"}]}]}}}`))
+		case "/rest/getLyrics":
+			if q.Get("artist") != "A" || q.Get("title") != "T" {
+				w.Write([]byte(`{"subsonic-response":{"status":"ok","lyrics":{}}}`))
+				return
+			}
+			w.Write([]byte(`{"subsonic-response":{"status":"ok","lyrics":{"artist":"A","title":"T","value":"la\nla"}}}`))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+	c, err := New(srv.URL, "u", "pw", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	sl, err := c.GetLyricsBySongID(ctx, "s1")
+	if err != nil || len(sl) != 1 || !sl[0].Synced || sl[0].Offset != -100 || len(sl[0].Line) != 2 || sl[0].Line[1].Start != 2500 || sl[0].Line[1].Value != "two" {
+		t.Fatalf("GetLyricsBySongID: %+v %v", sl, err)
+	}
+	if _, err := c.GetLyricsBySongID(ctx, "nope"); err == nil {
+		t.Fatal("expected not-found error")
+	}
+	l, err := c.GetLyrics(ctx, "A", "T")
+	if err != nil || l.Value != "la\nla" {
+		t.Fatalf("GetLyrics: %+v %v", l, err)
+	}
+	l, err = c.GetLyrics(ctx, "X", "Y")
+	if err != nil || l.Value != "" {
+		t.Fatalf("GetLyrics (none): %+v %v", l, err)
+	}
+}

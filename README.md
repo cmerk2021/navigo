@@ -128,6 +128,21 @@ server.
   to random songs of the same genre, then random songs from the library).
   Autoplay doesn't apply when Repeat is on.
 
+### Lyrics
+
+Press `L` (or choose **Show lyrics** in the right-click menu) to open the
+lyrics of the current song in a panel attached to the player. The panel opens
+on the side with room for it: below the player normally, above it when the
+player is near the bottom of the screen. If the window can't be positioned
+(Settings shows "Window placement: unavailable") or **Open panels in separate
+window** is on, the lyrics get their own window instead.
+
+Lyrics come from the server: synced lyrics through the OpenSubsonic
+`getLyricsBySongId` endpoint (Navidrome reads them from embedded tags and
+`.lrc` files), falling back to plain lyrics from `getLyrics`. With synced
+lyrics the current line is highlighted and kept in view. Scrolling stops the
+auto-scroll; **Sync lyrics** jumps back to the current line.
+
 ### Keyboard shortcuts
 
 | Key | Action |
@@ -140,7 +155,8 @@ server.
 | `C` | Toggle Normal / Compact mode |
 | `/` or `Ctrl+L` | Choose music (picker) |
 | `E` | Equalizer |
-| `Esc` | Close menu / panel |
+| `L` | Show / hide lyrics |
+| `Esc` | Close menu / panel / lyrics |
 | `1`–`4`, `Enter` | Select / confirm an option in the EQ Assistant |
 
 Single-key shortcuts are disabled while a text field (search, settings, login)

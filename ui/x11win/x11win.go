@@ -54,6 +54,12 @@ static int nv_pointer(Display *d, int *x, int *y) {
 	return XQueryPointer(d, DefaultRootWindow(d), &root, &child, x, y, &wx, &wy, &mask);
 }
 
+static void nv_screen(Display *d, int *w, int *h) {
+	int s = DefaultScreen(d);
+	*w = DisplayWidth(d, s);
+	*h = DisplayHeight(d, s);
+}
+
 static void nv_close(Display *d) { XCloseDisplay(d); }
 */
 import "C"
@@ -109,6 +115,18 @@ func (w *Window) Position() (int, int, bool) {
 		return 0, 0, false
 	}
 	return int(x), int(y), true
+}
+
+// ScreenSize returns the size of the X11 screen (all monitors).
+func (w *Window) ScreenSize() (int, int, bool) {
+	if w == nil {
+		return 0, 0, false
+	}
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	var sw, sh C.int
+	C.nv_screen(w.d, &sw, &sh)
+	return int(sw), int(sh), sw > 0 && sh > 0
 }
 
 // Move moves the window's top-left corner to (x, y).

@@ -10,6 +10,10 @@ const (
 	NormalHeight  unit.Dp = 370
 	CompactHeight unit.Dp = 64
 	PanelHeight   unit.Dp = 600
+	// LyricsHeight is the extra height of the lyrics panel shown next to
+	// the player, including LyricsGap between the two.
+	LyricsHeight unit.Dp = 330
+	LyricsGap    unit.Dp = 8
 
 	// Normal mode.
 	NormalRadius       unit.Dp = 30

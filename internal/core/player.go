@@ -114,6 +114,7 @@ type Player struct {
 	contGen     int
 	contBusy    bool
 	contTried   string // seed song that yielded nothing
+	lyrics      lyricsCache
 
 	closeOnce sync.Once
 	done      chan struct{}
@@ -218,6 +219,7 @@ func (p *Player) setClient(c *subsonic.Client) {
 	p.mu.Lock()
 	p.client = c
 	p.mu.Unlock()
+	p.lyrics.clear()
 	p.tracks.SetSource(c)
 	p.covers.SetFetcher(c.GetCoverArt)
 }
